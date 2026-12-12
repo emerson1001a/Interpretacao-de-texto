@@ -111,7 +111,8 @@
       <label class="portalIdentityField">Idade *</label>
       <input id="age" class="portalIdentityField" type="number" min="6" max="18" value="11"/>
 
-      <label for="readingSource">Origem do texto</label>
+      <p id="assignedReadingNotice" hidden>O responsável já preparou o texto desta missão.</p>
+      <label for="readingSource" id="readingSourceLabel">Origem do texto</label>
       <select id="readingSource">
         <option value="generated">Gerar texto pelo portal</option>
         <option value="photos">Usar páginas fotografadas</option>
@@ -244,9 +245,13 @@
     assignmentItemId: params.get("assignment_item_id") || "",
     returnUrl: params.get("portal_return_url") || ""
   };
+  const assignedReading = params.get("assigned_reading") === "1";
   portal.enabled = Boolean((portal.token || portal.childToken) && portal.returnUrl);
 
   const el = (id) => document.getElementById(id);
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
 
   const state = {
     prepared: false,
@@ -689,6 +694,20 @@
     }
   }
 
+  async function loadAssignedReading(){
+    if (!portal.childToken || !portal.assignmentItemId) throw new Error("Abra a missão pela Área de Estudo.");
+    const endpoint = new URL("https://portal-educacional-weld.vercel.app/api/child-session");
+    endpoint.searchParams.set("token", portal.childToken);
+    const response = await fetch(endpoint, { cache: "no-store" });
+    if (!response.ok) throw new Error("Não foi possível acessar o texto. Abra a missão novamente pelo Portal.");
+    const data = await response.json();
+    const assignment = data.assignments?.find((item) => item.id === portal.assignmentId);
+    const item = assignment?.items?.find((entry) => entry.id === portal.assignmentItemId && entry.module_id === "interpretacao");
+    const paginas = item?.config?.interpretacao?.paginas;
+    if (!Array.isArray(paginas) || !paginas.length) throw new Error("O texto da missão está indisponível. Peça ajuda ao responsável.");
+    return paginas;
+  }
+
   async function prepareActivity(){
     if(!validateStartFields()){
       alert("Informe NOME e IDADE (6 a 18).");
@@ -696,7 +715,7 @@
     }
 
     if (photoImporting) return;
-    const photos = el("readingSource").value === "photos";
+    const photos = !assignedReading && el("readingSource").value === "photos";
     const paginas = photos ? Array.from(el("photoPages").children, (row) => ({
       pagina: row.querySelector("input").value.trim(),
       texto: row.querySelector("textarea").value.trim()
@@ -735,7 +754,10 @@
       const tema = el("theme").value.trim();
       const tamanho = el("length").value;
 
-      const start = await api("/api/leitura/start", { aluno, idade, tema: photos ? "" : tema, tamanho: photos ? "" : tamanho, paginas });
+      const pages = assignedReading ? await loadAssignedReading() : paginas;
+      const start = await api("/api/leitura/start", {
+        aluno, idade, tema: pages ? "" : tema, tamanho: pages ? "" : tamanho, paginas: pages
+      });
       state.leituraId = start.leitura_id;
       state.textHidden = start.text || start.texto || "";
       state.prepared = true;
@@ -981,14 +1003,14 @@ ${state.qTimesMs.map((ms,i)=>`Q${i+1}: ${formatMs(ms)}`).join("\n")}
               <div class="note" style="margin-bottom:8px;">
                 <strong>Sessão ${leitura.id}</strong> | Data: ${leitura.created_at || ""} | Leitura: ${fmt(leitura.read_time_ms)} | Média questão: ${fmt(metrics.avg_q_time_ms)} | MCQ: ${acc}
               </div>
-              <pre style="margin-bottom:10px;">${(leitura.feedback || "—").toString()}</pre>
+              <pre style="margin-bottom:10px;">${escapeHtml(leitura.feedback || "—")}</pre>
               <details>
                 <summary style="cursor:pointer;font-weight:800;margin-bottom:8px;">Ver texto completo</summary>
                 <pre>${(leitura.texto || "").toString()}</pre>
               </details>
               <details open>
                 <summary style="cursor:pointer;font-weight:800;margin:10px 0 8px;">Perguntas e respostas</summary>
-                <pre>${lines || "—"}</pre>
+                <pre>${escapeHtml(lines || "—")}</pre>
               </details>
             `;
           } catch (e) {
@@ -1065,14 +1087,14 @@ host.onclick = async (ev) => {
       <div class="note" style="margin-bottom:8px;">
         <strong>Sessão ${leitura.id}</strong> | Data: ${leitura.created_at || ""} | Leitura: ${fmt(leitura.read_time_ms)} | Média questão: ${fmt(metrics.avg_q_time_ms)} | MCQ: ${acc}
       </div>
-      <pre style="margin-bottom:10px;">${(leitura.feedback || "—").toString()}</pre>
+      <pre style="margin-bottom:10px;">${escapeHtml(leitura.feedback || "—")}</pre>
       <details>
         <summary style="cursor:pointer;font-weight:800;margin-bottom:8px;">Ver texto completo</summary>
         <pre>${(leitura.texto || "").toString()}</pre>
       </details>
       <details open>
         <summary style="cursor:pointer;font-weight:800;margin:10px 0 8px;">Perguntas e respostas</summary>
-        <pre>${lines || "—"}</pre>
+        <pre>${escapeHtml(lines || "—")}</pre>
       </details>
     `;
   } catch (e) {
@@ -1121,6 +1143,12 @@ host.onclick = async (ev) => {
   function setupPortalMode(){
     if(!portal.enabled) return;
     document.body.classList.add("portal-mode");
+    if (assignedReading) {
+      for (const id of ["readingSource", "readingSourceLabel", "theme", "themeLabel", "generatedLength"]) el(id).hidden = true;
+      el("assignedReadingNotice").hidden = false;
+      state.guideOptionalSeen = true;
+      state.guideLengthSeen = true;
+    }
     applyPortalIdentity();
     el("btnTeacher").style.display = "none";
     syncPortalReturnButton();
