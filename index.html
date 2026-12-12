@@ -84,8 +84,6 @@
   body.child-study #readingSourceLabel,
   body.child-study #readingSource,
   body.child-study #photoSource,
-  body.child-study #themeLabel,
-  body.child-study #theme,
   body.child-study #btnReset,
   body.child-study #btnStartRead,
   body.child-study .kpis,
@@ -152,6 +150,7 @@
         <div id="photoPages"></div>
       </div>
 
+      <p id="childReadingTheme" hidden></p>
       <label for="theme" id="themeLabel">Tema (opcional)</label>
       <input id="theme" placeholder="Ex: amizade, esporte, escola..."/>
 
@@ -281,6 +280,7 @@
   const assignedReading = params.get("assigned_reading") === "1";
   portal.enabled = Boolean((portal.token || portal.childToken) && portal.returnUrl);
   const childStudy = portal.enabled && Boolean(portal.childToken);
+  const proposedTheme = (params.get("reading_theme") || "").trim().slice(0, 140);
 
   const el = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -389,7 +389,14 @@
 
   function setStep(stage){
     state.stage = stage;
-    if (childStudy) document.body.dataset.readingStage = String(stage);
+    if (childStudy) {
+      document.body.dataset.readingStage = String(stage);
+      const showThemeInput = stage < 2 && !assignedReading && !proposedTheme;
+      el("theme").hidden = el("themeLabel").hidden = !showThemeInput;
+      const theme = proposedTheme || (stage >= 2 ? el("theme").value.trim() : "");
+      el("childReadingTheme").hidden = !theme || stage >= 3;
+      el("childReadingTheme").textContent = theme ? "Tema: " + theme : "";
+    }
     const s1=el("s1"), s2=el("s2"), s3=el("s3"), s4=el("s4");
     [s1,s2,s3,s4].forEach(x=>x.className="step");
     if(stage>=1) s1.classList.add("done");
@@ -794,12 +801,12 @@
 
       const aluno = el("studentName").value.trim();
       const idade = Number(el("age").value||11);
-      const tema = el("theme").value.trim();
+      const tema = proposedTheme || el("theme").value.trim();
       const tamanho = el("length").value;
 
       const pages = assignedReading ? await loadAssignedReading() : paginas;
       const start = await api("/api/leitura/start", {
-        aluno, idade, tema: pages ? "" : tema, tamanho: pages ? "" : tamanho, paginas: pages
+        aluno, idade, tema, tamanho: pages ? "" : tamanho, paginas: pages
       });
       state.leituraId = start.leitura_id;
       state.textHidden = start.text || start.texto || "";
@@ -1208,6 +1215,7 @@ host.onclick = async (ev) => {
     if (childStudy) {
       document.body.classList.add("child-study");
       el("btnPrepare").textContent = "Começar leitura";
+      el("themeLabel").textContent = "O que você quer ler hoje? (opcional)";
       el("btnFinishRead").textContent = "Terminei de ler";
       el("btnFinish").textContent = "Ver resultado";
       el("btnReturnPortal").textContent = "Voltar à missão";
