@@ -77,6 +77,33 @@
   body.portal-mode .portalIdentitySummary{display:block}
   body.portal-mode .readingPlanSummary{display:block}
   body.portal-mode .lengthField{display:none}
+  body.child-study #headerCopy,
+  body.child-study #portalIdentitySummary,
+  body.child-study #readingPlanSummary,
+  body.child-study #assignedReadingNotice,
+  body.child-study #readingSourceLabel,
+  body.child-study #readingSource,
+  body.child-study #photoSource,
+  body.child-study #themeLabel,
+  body.child-study #theme,
+  body.child-study #btnReset,
+  body.child-study #btnStartRead,
+  body.child-study .kpis,
+  body.child-study .progress,
+  body.child-study .grid .card > .sep,
+  body.child-study #guidePanel > strong { display:none }
+  body.child-study:not([data-reading-stage="0"]):not([data-reading-stage="1"]) #btnPrepare,
+  body.child-study:not([data-reading-stage="2"]) #readingTask,
+  body.child-study:not([data-reading-stage="3"]) #questionTask,
+  body.child-study:not([data-reading-stage="4"]) #resultTask,
+  body.child-study[data-reading-stage="4"] #readingGuideCard,
+  body.child-study #btnNext:disabled,
+  body.child-study #btnFinish:disabled { display:none }
+  body.child-study[data-reading-stage="0"] .grid,
+  body.child-study[data-reading-stage="1"] .grid,
+  body.child-study[data-reading-stage="4"] .grid { grid-template-columns:1fr }
+  body.child-study[data-reading-stage="0"] #readingActivityCard,
+  body.child-study[data-reading-stage="1"] #readingActivityCard { display:none }
 </style>
 </head>
 <body>
@@ -87,12 +114,12 @@
 
 <main>
   <div class="grid">
-    <section class="card">
+    <section class="card" id="readingGuideCard">
       <h2>Início</h2>
 
       <div id="guidePanel" class="guidePanel">
         <strong>Agora</strong>
-        <span id="guideText">Escreva o nome do aluno.</span>
+        <span id="guideText" role="status">Escreva o nome do aluno.</span>
       </div>
 
       <div id="portalIdentitySummary" class="portalIdentitySummary">
@@ -164,7 +191,8 @@
       </p>
     </section>
 
-    <section class="card">
+    <section class="card" id="readingActivityCard">
+      <div id="readingTask">
       <h2>Leitura</h2>
       <div class="readbox" id="readPanel">
         <div class="readmeta">
@@ -185,6 +213,8 @@
 
       <div class="sep"></div>
 
+      </div>
+      <div id="questionTask">
       <h2>Questões</h2>
       <div id="questions" class="note">Finalize a leitura para iniciar as perguntas.</div>
 
@@ -195,11 +225,14 @@
 
       <div class="sep"></div>
 
+      </div>
+      <div id="resultTask">
       <div class="feedbackHead">
         <h2>Feedback do aluno</h2>
         <button id="btnReturnPortal" class="blue" style="display:none;">Retornar à missão</button>
       </div>
-      <pre id="studentFeedback">—</pre>
+      <pre id="studentFeedback" role="status">—</pre>
+      </div>
     </section>
   </div>
 </main>
@@ -247,6 +280,7 @@
   };
   const assignedReading = params.get("assigned_reading") === "1";
   portal.enabled = Boolean((portal.token || portal.childToken) && portal.returnUrl);
+  const childStudy = portal.enabled && Boolean(portal.childToken);
 
   const el = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -355,6 +389,7 @@
 
   function setStep(stage){
     state.stage = stage;
+    if (childStudy) document.body.dataset.readingStage = String(stage);
     const s1=el("s1"), s2=el("s2"), s3=el("s3"), s4=el("s4");
     [s1,s2,s3,s4].forEach(x=>x.className="step");
     if(stage>=1) s1.classList.add("done");
@@ -443,6 +478,11 @@
   }
 
   function currentGuide(){
+    if (childStudy) {
+      if (!state.prepared) return { id: "prepare", text: assignedReading ? "Seu texto está pronto." : "Vamos ler?" };
+      if (state.stage === 2) return { id: "finishRead", text: "Leia com calma." };
+      return { id: "answer", text: "Responda uma pergunta por vez." };
+    }
     const themeReady = el("theme").value.trim().length > 0 || state.guideOptionalSeen;
     const reading = state.readingStartMs !== null && state.readTimeMs === null;
 
@@ -535,6 +575,7 @@
     const canAnswer = state.readTimeMs !== null && state.questions.length>0;
     el("btnNext").disabled = !(canAnswer && state.qIndex>=0 && state.qIndex < state.questions.length);
     el("btnFinish").disabled = !(canAnswer && state.qIndex===state.questions.length);
+    if (childStudy) el("btnNext").textContent = state.qIndex === state.questions.length - 1 ? "Ver resultado" : "Próxima";
     updateGuide();
   }
 
@@ -581,7 +622,7 @@
       return;
     }
     if(state.qIndex >= state.questions.length){
-      host.innerHTML = `<div class="note">Você respondeu todas as perguntas. Clique em “Finalizar e ver feedback”.</div>`;
+      if (!childStudy) host.innerHTML = `<div class="note">Você respondeu todas as perguntas. Clique em “Finalizar e ver feedback”.</div>`;
       return;
     }
 
@@ -590,11 +631,13 @@
     wrap.className="q guide-active";
 
     const h=document.createElement("h3");
-    h.textContent=`Q${state.qIndex+1}/${state.questions.length}. ${q.prompt || "(pergunta)"}`;
+    h.textContent = childStudy
+      ? `Pergunta ${state.qIndex + 1} de ${state.questions.length}. ${q.prompt || ""}`
+      : `Q${state.qIndex+1}/${state.questions.length}. ${q.prompt || "(pergunta)"}`;
     const sm=document.createElement("small");
     sm.textContent = (q.type==="mcq") ? "Múltipla escolha" : "Resposta curta";
     wrap.appendChild(h);
-    wrap.appendChild(sm);
+    if (!childStudy) wrap.appendChild(sm);
 
     if(q.type==="mcq" && Array.isArray(q.options) && q.options.length===4){
       const sel=document.createElement("select");
@@ -764,9 +807,13 @@
 
       el("kpiSess").textContent = String(state.leituraId || "—");
 
-      setStep(2);
-      setButtons();
+      if (childStudy) startRead();
+      else {
+        setStep(2);
+        setButtons();
+      }
     } catch(e){
+      if (childStudy) setStep(0);
       alert("Erro ao preparar: " + (e.message||e));
     } finally{
       el("btnPrepare").disabled=false;
@@ -817,6 +864,10 @@
       setStep(3);
       setButtons();
     } catch(e){
+      if (childStudy) {
+        state.readTimeMs = null;
+        startReadTimer();
+      }
       alert("Erro ao finalizar leitura: " + (e.message||e));
     } finally {
       finishButton.classList.remove("is-busy");
@@ -837,6 +888,8 @@
       if(ans.length<3){ alert("Escreva pelo menos uma frase curta."); return; }
     }
 
+    if (childStudy && el("btnNext").disabled) return;
+    if (childStudy) el("btnNext").disabled = true;
     const timeMs = Date.now()-state.qStartMs;
     state.qTimesMs[state.qIndex] = timeMs;
 
@@ -873,12 +926,18 @@
       stopQuestionTimer();
       el("kpiQ").textContent = "—";
       renderQuestion();
+      if (childStudy) {
+        await finishAndFeedback();
+        setButtons();
+        return;
+      }
     }
     setButtons();
   }
 
   async function finishAndFeedback(){
     setStep(4);
+    if (childStudy) el("studentFeedback").textContent = "Preparando seu resultado…";
     syncPortalReturnButton();
     try{
       const fin = await api("/api/leitura/finish", {
@@ -904,18 +963,21 @@ ${state.qTimesMs.map((ms,i)=>`Q${i+1}: ${formatMs(ms)}`).join("\n")}
 
 📊 MCQ: ${(fin.metrics && fin.metrics.mcq_score!=null) ? (fin.metrics.mcq_score + "/" + fin.metrics.mcq_max) : "—"}
 `;
+      if (childStudy) el("studentFeedback").textContent = fin.feedback || "Missão concluída!";
       if (portal.enabled) {
         try {
           await sendPortalEvent();
           syncPortalReturnButton();
-          el("studentFeedback").textContent += "\n\nAtividade registrada no Portal Educacional. Clique em Retornar à missão para continuar.";
+          if (!childStudy) el("studentFeedback").textContent += "\n\nAtividade registrada no Portal Educacional. Clique em Retornar à missão para continuar.";
         } catch (portalError) {
           syncPortalReturnButton();
-          el("studentFeedback").textContent += `\n\nA atividade ficou pronta. Tente Retornar à missão e confira se ela apareceu no portal. Detalhe: ${portalError.message}`;
+          if (childStudy) el("studentFeedback").textContent += "\n\nSeu resultado ainda não foi salvo. Peça ajuda a um adulto.";
+          else el("studentFeedback").textContent += `\n\nA atividade ficou pronta. Tente Retornar à missão e confira se ela apareceu no portal. Detalhe: ${portalError.message}`;
         }
       }
       updateGuide();
     } catch(e){
+      if (childStudy) setStep(3);
       alert("Erro ao gerar feedback: " + (e.message||e));
       updateGuide();
     }
@@ -1143,6 +1205,14 @@ host.onclick = async (ev) => {
   function setupPortalMode(){
     if(!portal.enabled) return;
     document.body.classList.add("portal-mode");
+    if (childStudy) {
+      document.body.classList.add("child-study");
+      el("btnPrepare").textContent = "Começar leitura";
+      el("btnFinishRead").textContent = "Terminei de ler";
+      el("btnFinish").textContent = "Ver resultado";
+      el("btnReturnPortal").textContent = "Voltar à missão";
+      el("resultTask").querySelector("h2").textContent = "Seu resultado";
+    }
     if (assignedReading) {
       for (const id of ["readingSource", "readingSourceLabel", "theme", "themeLabel", "generatedLength"]) el(id).hidden = true;
       el("assignedReadingNotice").hidden = false;
