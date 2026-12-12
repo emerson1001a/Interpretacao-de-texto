@@ -111,10 +111,23 @@
       <label class="portalIdentityField">Idade *</label>
       <input id="age" class="portalIdentityField" type="number" min="6" max="18" value="11"/>
 
-      <label>Tema (opcional)</label>
+      <label for="readingSource">Origem do texto</label>
+      <select id="readingSource">
+        <option value="generated">Gerar texto pelo portal</option>
+        <option value="photos">Usar páginas fotografadas</option>
+      </select>
+      <div id="photoSource" hidden>
+        <label for="pagePhotos">Fotos das páginas (até 8)</label>
+        <input id="pagePhotos" type="file" accept="image/*" multiple>
+        <p>Envie uma foto por página. Confira o número, o texto e a ordem antes de começar.</p>
+        <p id="photoStatus" role="status"></p>
+        <div id="photoPages"></div>
+      </div>
+
+      <label for="theme" id="themeLabel">Tema (opcional)</label>
       <input id="theme" placeholder="Ex: amizade, esporte, escola..."/>
 
-      <div class="lengthField">
+      <div class="lengthField" id="generatedLength">
       <label>Tamanho do texto</label>
       <select id="length">
         <option value="" selected>Automático pela idade</option>
@@ -457,7 +470,9 @@
 
   function updateGuide(){
     clearGuideClasses();
-    const guide = currentGuide();
+    const guide = el("readingSource").value === "photos" && state.stage < 2 && nameReady() && ageReady()
+      ? { id: "prepare", text: "Envie as fotos e confira o texto de cada página." }
+      : currentGuide();
     const map = {
       name:["studentName"],
       age:["age"],
@@ -604,12 +619,92 @@
     return json;
   }
 
+  let photoImporting = false;
+
+  function syncReadingSource(){
+    const photos = el("readingSource").value === "photos";
+    for (const id of ["theme", "themeLabel", "generatedLength"]) el(id).hidden = photos;
+    el("photoSource").hidden = !photos;
+    updateGuide();
+  }
+
+  async function encodePagePhoto(file){
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const scale = Math.min(1, 2200 / Math.max(image.naturalHeight, image.naturalWidth));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.85);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function readPagePhotos(){
+    const input = el("pagePhotos");
+    const files = Array.from(input.files);
+    input.value = "";
+    const pages = el("photoPages");
+    const status = el("photoStatus");
+    if (!files.length || photoImporting) return;
+    if (pages.children.length + files.length > 8) {
+      status.textContent = "Selecione até 8 fotos no total.";
+      return;
+    }
+
+    photoImporting = true;
+    input.disabled = el("btnPrepare").disabled = el("btnReset").disabled = true;
+    try {
+      for (const [index, file] of files.entries()) {
+        status.textContent = `Lendo foto ${index + 1} de ${files.length}…`;
+        const row = document.createElement("fieldset");
+        row.innerHTML = '<legend></legend><label>Número da página (opcional)<input inputmode="numeric" maxlength="5"></label><label>Texto da página<textarea rows="5"></textarea></label><button type="button">Subir</button> <button type="button">Descer</button> <button type="button">Remover</button><p role="status"></p>';
+        row.querySelector("legend").textContent = file.name;
+        const [up, down, remove] = row.querySelectorAll("button");
+        up.onclick = () => { if (row.previousElementSibling) pages.insertBefore(row, row.previousElementSibling); };
+        down.onclick = () => { if (row.nextElementSibling) pages.insertBefore(row.nextElementSibling, row); };
+        remove.onclick = () => row.remove();
+        pages.appendChild(row);
+        try {
+          const page = await api("/api/leitura/transcrever-pagina", { image: await encodePagePhoto(file) });
+          row.querySelector("input").value = page.pagina;
+          row.querySelector("textarea").value = page.texto;
+        } catch (error) {
+          row.querySelector("p").textContent = `Foto sem transcrição: ${error.message}. Digite o texto ou remova a foto e envie outra.`;
+        }
+      }
+      status.textContent = "Confira o texto de cada página. Corrija as partes marcadas como [ilegível].";
+    } finally {
+      photoImporting = false;
+      input.disabled = el("btnPrepare").disabled = el("btnReset").disabled = false;
+      updateGuide();
+    }
+  }
+
   async function prepareActivity(){
     if(!validateStartFields()){
       alert("Informe NOME e IDADE (6 a 18).");
       return;
     }
 
+    if (photoImporting) return;
+    const photos = el("readingSource").value === "photos";
+    const paginas = photos ? Array.from(el("photoPages").children, (row) => ({
+      pagina: row.querySelector("input").value.trim(),
+      texto: row.querySelector("textarea").value.trim()
+    })) : undefined;
+    if (photos && (!paginas.length || paginas.some((page) => !page.texto || page.texto.includes("[ilegível]")))) {
+      alert("Envie as fotos e confira o texto de todas as páginas antes de começar.");
+      return;
+    }
     el("btnPrepare").disabled=true;
 
     state.prepared=false;
@@ -640,7 +735,7 @@
       const tema = el("theme").value.trim();
       const tamanho = el("length").value;
 
-      const start = await api("/api/leitura/start", { aluno, idade, tema, tamanho });
+      const start = await api("/api/leitura/start", { aluno, idade, tema: photos ? "" : tema, tamanho: photos ? "" : tamanho, paginas });
       state.leituraId = start.leitura_id;
       state.textHidden = start.text || start.texto || "";
       state.prepared = true;
@@ -820,6 +915,10 @@ ${state.qTimesMs.map((ms,i)=>`Q${i+1}: ${formatMs(ms)}`).join("\n")}
     }
     el("theme").value="";
     el("length").value="";
+    el("readingSource").value = "generated";
+    el("photoPages").replaceChildren();
+    el("photoStatus").textContent = "";
+    syncReadingSource();
     updateReadingPlan();
 
     el("kpiRead").textContent="—";
@@ -983,6 +1082,8 @@ host.onclick = async (ev) => {
 
   }
 
+  el("readingSource").onchange = syncReadingSource;
+  el("pagePhotos").onchange = readPagePhotos;
   el("btnPrepare").onclick = prepareActivity;
   el("btnReset").onclick = resetAll;
   el("btnStartRead").onclick = startRead;
