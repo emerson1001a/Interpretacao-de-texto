@@ -196,6 +196,18 @@ function fallbackQuestions(texto) {
       prompt: "Se você fosse contar esse texto para alguém, qual detalhe não poderia faltar?",
       evidence: evidenceAt(3),
       tags: baseTags
+    },
+    {
+      type: "open",
+      prompt: "Escolha uma palavra que chame sua atenção. O que ela quer dizer nesse trecho?",
+      evidence: evidenceAt(4),
+      tags: baseTags
+    },
+    {
+      type: "open",
+      prompt: "Que título você daria ao texto? Explique sua escolha com uma pista da leitura.",
+      evidence: evidenceAt(5),
+      tags: baseTags
     }
   ];
 }
@@ -228,8 +240,11 @@ Responda apenas com o texto, sem titulo e sem markdown.
 }
 
 async function generateQuestions(texto) {
+  const words = texto.replace(/^\[(?:Página|Foto) \d+\]\s*$/gmu, "").match(/[\p{L}\p{N}]+/gu) || [];
+  const total = words.length >= 150 ? 6 : 4;
   const prompt = `
-Crie 4 perguntas de interpretacao para o texto abaixo.
+Crie exatamente ${total} perguntas distintas de interpretacao para o texto abaixo.
+Distribua as perguntas ao longo do texto. Varie entre informacao explicita, ideia principal, vocabulario em contexto e inferencias sustentadas por pistas do texto.
 Regra obrigatoria: cada pergunta deve usar apenas fatos que aparecem literalmente no texto.
 Nao invente personagem, animal, cor, lugar, objeto, sentimento, acao ou sequencia que nao esteja no texto.
 Antes de responder, confira se cada pergunta pode ser respondida lendo somente o texto.
@@ -248,16 +263,15 @@ ${texto}
     return "";
   });
   const parsed = parseJsonLoose(generated);
-  const questions = Array.isArray(parsed?.questions) ? parsed.questions : fallbackQuestions(texto);
-  const normalized = questions.map((q) => normalizeQuestion(q, texto)).filter(Boolean);
-  const fallback = fallbackQuestions(texto);
-  const normalizedFallback = fallback.map((q) => normalizeQuestion(q, texto)).filter(Boolean);
-  const safeQuestions = normalized.length >= 3
-    ? normalized
-    : normalizedFallback.length >= 3
-      ? normalizedFallback
-      : fallback;
-  return safeQuestions.slice(0, 5);
+  const generatedQuestions = Array.isArray(parsed?.questions) ? parsed.questions : [];
+  const normalized = generatedQuestions.map((question) => normalizeQuestion(question, texto)).filter(Boolean);
+  const prompts = new Set();
+  return [...normalized, ...fallbackQuestions(texto)].filter((question) => {
+    const key = question.prompt.toLowerCase().trim();
+    if (prompts.has(key)) return false;
+    prompts.add(key);
+    return true;
+  }).slice(0, total);
 }
 
 function computeMetrics(leitura) {
