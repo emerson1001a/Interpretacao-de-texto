@@ -336,8 +336,12 @@
   async function sendPortalEvent() {
     if (!portal.enabled || state.portalEventSaved) return false;
     const returnUrl = new URL(portal.returnUrl);
-    const correctMcq = state.submittedAnswers.filter((item) => item && item.tipo === "mcq" && item.correta === 1).length;
-    const totalMcq = state.submittedAnswers.filter((item) => item && item.tipo === "mcq").length;
+    const confirmedChoices = state.submittedAnswers.filter((answer, index) =>
+      state.questions[index]?.type === "mcq" && answer?.assessment?.evaluation &&
+      answer.assessment.evaluation !== "pending_review"
+    );
+    const correctMcq = confirmedChoices.filter((answer) => answer.assessment.evaluation === "correct").length;
+    const totalMcq = confirmedChoices.length;
     const headers = { "Content-Type": "application/json" };
     if (portal.token) headers["X-Portal-Activity-Token"] = portal.token;
     if (portal.childToken) headers["X-Portal-Child-Token"] = portal.childToken;
