@@ -91,12 +91,14 @@
   body.child-study .grid .card > .sep,
   body.child-study #guidePanel > strong { display:none }
   body.child-study:not([data-reading-stage="0"]):not([data-reading-stage="1"]) #btnPrepare,
-  body.child-study:not([data-reading-stage="2"]) #readingTask,
+  body.child-study:not([data-reading-stage="2"]):not([data-reading-stage="3"]) #readingTask,
+  body.child-study[data-reading-stage="3"] #btnFinishRead,
   body.child-study:not([data-reading-stage="3"]) #questionTask,
   body.child-study:not([data-reading-stage="4"]) #resultTask,
   body.child-study[data-reading-stage="4"] #readingGuideCard,
   body.child-study #btnNext:disabled,
   body.child-study #btnFinish:disabled { display:none }
+  body.child-study[data-reading-stage="3"] #questionTask { margin-top:20px }
   body.child-study[data-reading-stage="0"] .grid,
   body.child-study[data-reading-stage="1"] .grid,
   body.child-study[data-reading-stage="4"] .grid { grid-template-columns:1fr }
