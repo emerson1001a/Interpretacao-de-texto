@@ -958,6 +958,10 @@
         aluno: el("studentName").value.trim(),
         idade: Number(el("age").value||11)
       });
+      for (const assessment of (fin.assessments || [])) {
+        const answer = state.submittedAnswers[assessment.index];
+        if (answer && assessment.evaluation) answer.assessment = assessment;
+      }
       state.lastFeedback = fin.feedback || "";
       state.lastMetrics = fin.metrics || {};
       el("studentFeedback").classList.add("feedback-ready");
